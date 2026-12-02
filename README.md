@@ -6,7 +6,9 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![CI](https://github.com/GodVilan/Netflix-Personalized-Recommender/actions/workflows/ci.yml/badge.svg)](https://github.com/GodVilan/Netflix-Personalized-Recommender/actions)
 
-A production-grade recommendation system evaluated on **MovieLens-1M** (1M ratings, 6,040 users, 3,706 items). Implements and ensembles three complementary algorithms — **TemporalEASE**, **LightGCN**, and **implicit ALS** — with a diversity-controlled re-ranking stage (DARE+MMR) and a Thompson Sampling A/B framework for online evaluation.
+A recommendation system evaluated on **MovieLens-1M** (1M ratings, 6,040 users, 3,706 items). Implements and ensembles three complementary algorithms — **TemporalEASE**, **LightGCN**, and **implicit ALS** — with a diversity-controlled re-ranking stage (DARE+MMR) and a Thompson Sampling A/B framework for online evaluation.
+
+Case study: https://srikanthreddynandireddy.me/work/dare-rec
 
 Core research question: *can we close the accuracy gap between a linear closed-form model and a deep graph model, and simultaneously improve catalog diversity without sacrificing relevance?*
 
@@ -14,7 +16,7 @@ Core research question: *can we close the accuracy gap between a linear closed-f
 
 ## Results
 
-All numbers are mean metrics over the full MovieLens-1M test set (temporal leave-one-out split). Published baselines from Anelli et al. (2022).
+All numbers come from one training run, scored on a **random per-user holdout**: a random share of each user's ratings is held out (`src/data_processing.py`, `split_data_holdout`, seed fixed). No result file from that run is committed. The three rows marked *(Anelli 2022)* are published figures; standard EASE R was never run on this split, so they aren't a head-to-head comparison with the rows below.
 
 | Model | NDCG@10 | Precision@10 | Recall@10 | HitRate@10 | MRR | ILD@10 | Coverage | Novelty |
 |---|---|---|---|---|---|---|---|---|
@@ -28,11 +30,13 @@ All numbers are mean metrics over the full MovieLens-1M test set (temporal leave
 | DARE+MMR | 0.3008 | 0.268 | 0.1367 | 0.8901 | 0.5305 | **0.688** | 0.194 | 9.18 |
 
 **Key findings:**
-- DAREnsemble matches TemporalEASE accuracy (NDCG 0.3076 vs 0.3075) while gaining +0.9pp Coverage and +0.05 Novelty by blending LightGCN's diverse long-tail coverage.
-- DARE+MMR explicitly trades 0.7pp NDCG for a **+7.5pp ILD gain** (0.613 → 0.688), demonstrating the controllable relevance/diversity frontier Netflix's *Choosing & Conversation* team targets.
-- LightGCN underperforms on NDCG but contributes diverse catalog coverage (ILD 0.608) that the ensemble leverages.
+- DAREnsemble ties TemporalEASE alone on accuracy (NDCG@10 0.3076 vs 0.3075), so the blend adds nothing measurable to accuracy; it gains +0.9pp Coverage and +0.05 Novelty.
+- DARE+MMR explicitly trades 0.7pp NDCG for a **+7.5pp ILD gain** (0.613 → 0.688), a relevance/diversity trade you can set. Part of the ILD gain is by construction: MMR penalizes genre similarity, and ILD measures genre dissimilarity.
+- LightGCN underperforms on NDCG and has the lowest catalog coverage of the three (0.011), although it was meant to add long-tail items.
 
 ### A/B Test — Thompson Sampling (20,000 simulated requests)
+
+> **This is a simulation that tests the bandit code, not the recommender.** Both arms' click-through rates and engagement are typed into `src/run_experiment.py` (`true_ctrs`, `true_engagement`), and the bandit recovers them.
 
 | Arm | Impressions | CTR | Avg Engagement | Thompson Posterior Mean |
 |---|---|---|---|---|
@@ -83,10 +87,10 @@ All numbers are mean metrics over the full MovieLens-1M test set (temporal leave
 
 | Component | Method | Key Hyperparameters |
 |---|---|---|
-| **TemporalEASE** | Closed-form EASE^R with time-decay weights | λ=500, decay half-life=180 days |
+| **TemporalEASE** | Closed-form EASE^R with time-decay weights | λ=400, decay=0.001 per day (`src/run_experiment.py`) |
 | **LightGCN** | 3-layer graph convolution, BPR loss | embed_dim=64, lr=1e-3, epochs=50 |
-| **iALS** | Implicit ALS (Hu et al. 2008) | factors=128, regularization=0.01, α=40 |
-| **DAREnsemble** | Score-level blending + min-max normalization | α=0.90, β=0.05, γ=0.05 |
+| **iALS** | Implicit ALS (Hu et al. 2008) | factors=256, regularization=0.01, α=1.0, iterations=50 |
+| **DAREnsemble** | Score-level blending + min-max normalization | α/β/γ chosen by grid search on validation NDCG; the run's chosen values aren't committed |
 | **DARE+MMR** | MMR re-ranking on DARE scores | λ=0.7 (relevance weight) |
 
 ---
